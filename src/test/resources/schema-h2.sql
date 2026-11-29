@@ -1,0 +1,70 @@
+CREATE TABLE IF NOT EXISTS charging_sessions (
+    id                      UUID                     PRIMARY KEY,
+    card_id                 UUID                     NOT NULL,
+    station_id              UUID                     NOT NULL,
+    locker_id               UUID                     NOT NULL,
+    device_id               UUID                     NOT NULL,
+    tariff_id               UUID                     NOT NULL,
+    status                  VARCHAR(30)              NOT NULL,
+    start_time              TIMESTAMP WITH TIME ZONE NOT NULL,
+    rental_started_at       TIMESTAMP WITH TIME ZONE,
+    energy_started_at       TIMESTAMP WITH TIME ZONE,
+    initial_meter_wh        NUMERIC(12, 2),
+    final_meter_wh          NUMERIC(12, 2),
+    final_meter_recorded_at TIMESTAMP WITH TIME ZONE,
+    end_time                TIMESTAMP WITH TIME ZONE,
+    duration_seconds        INTEGER                  NOT NULL DEFAULT 0,
+    total_energy_wh         NUMERIC(12, 2),
+    base_cost_rp            BIGINT                   NOT NULL DEFAULT 0,
+    rental_cost_rp          BIGINT                   NOT NULL DEFAULT 0,
+    energy_cost_rp          BIGINT                   NOT NULL DEFAULT 0,
+    total_cost_rp           BIGINT                   NOT NULL DEFAULT 0,
+    estimated_pln_cost_rp   BIGINT                   NOT NULL DEFAULT 0,
+    created_at              TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at              TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT ck_charging_sessions_status CHECK (
+        status IN ('ACTIVE', 'COMPLETED', 'FORCE_CLOSED_ADMIN', 'CANCELLED_TIMEOUT')
+    ),
+    CONSTRAINT ck_charging_sessions_duration_non_negative CHECK (duration_seconds >= 0),
+    CONSTRAINT ck_charging_sessions_costs_non_negative CHECK (
+        base_cost_rp >= 0
+        AND rental_cost_rp >= 0
+        AND energy_cost_rp >= 0
+        AND total_cost_rp >= 0
+        AND estimated_pln_cost_rp >= 0
+    )
+);
+
+CREATE TABLE IF NOT EXISTS tap_events (
+    id              UUID                     PRIMARY KEY,
+    device_id       UUID                     NOT NULL,
+    locker_id       UUID,
+    station_id      UUID,
+    card_uid_hash   VARCHAR(64)              NOT NULL,
+    card_id         UUID,
+    tap_type        VARCHAR(15)              NOT NULL,
+    result          VARCHAR(40)              NOT NULL,
+    message         VARCHAR(255),
+    idempotency_key VARCHAR(100)             NOT NULL,
+    created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_tap_events_idempotency_key UNIQUE (idempotency_key),
+    CONSTRAINT ck_tap_events_tap_type CHECK (tap_type IN ('TAP_IN', 'TAP_OUT'))
+);
+
+CREATE TABLE IF NOT EXISTS locker_operational_states (
+    locker_id          UUID                     PRIMARY KEY,
+    station_id         UUID                     NOT NULL,
+    active_device_id   UUID,
+    occupancy_status   VARCHAR(20)              NOT NULL DEFAULT 'AVAILABLE',
+    door_state         VARCHAR(15)              NOT NULL DEFAULT 'CLOSED',
+    lock_state         VARCHAR(15)              NOT NULL DEFAULT 'LOCKED',
+    relay_state        VARCHAR(10)              NOT NULL DEFAULT 'OFF',
+    current_session_id UUID,
+    updated_at         TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_locker_operational_states_current_session
+        FOREIGN KEY (current_session_id) REFERENCES charging_sessions (id),
+    CONSTRAINT ck_locker_operational_states_occupancy CHECK (occupancy_status IN ('AVAILABLE', 'OCCUPIED')),
+    CONSTRAINT ck_locker_operational_states_door CHECK (door_state IN ('OPEN', 'CLOSED')),
+    CONSTRAINT ck_locker_operational_states_lock CHECK (lock_state IN ('LOCKED', 'UNLOCKED')),
+    CONSTRAINT ck_locker_operational_states_relay CHECK (relay_state IN ('ON', 'OFF'))
+);
